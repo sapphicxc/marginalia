@@ -27,7 +27,7 @@ async function buildIndex(b,report){b.indexRevision=Date.now();
  if(parsed.title&&!b.manualTitle)b.title=parsed.title;if(parsed.author&&!b.manualAuthor)b.author=parsed.author;if(parsed.cover)b.cover=parsed.cover;if(parsed.subjects)b.subjects=parsed.subjects;if(parsed.description)b.description=typeof cleanDescription==='function'?cleanDescription(parsed.description):parsed.description;
  b.catalogue=catalogueMatch(b);b.indexStatus=parsed.pages.some(t=>t.trim())?(parsed.partial?'partial':'indexed'):'image-only';
  b.pageCount=parsed.total||parsed.pages.length;
- const idx={id:b.id,pages:parsed.pages,chapters:parsed.chapters||[],kind:b.kind,partial:!!parsed.partial};
+ const idx={id:b.id,pages:parsed.pages,chapters:parsed.chapters||[],kind:b.kind,partial:!!parsed.partial,...(b.kind==='epub'?{imagePages:parsed.imagePages||{}}:{})};
  await putIndex(idx);return idx;
 }
 async function saveBookRecord(b){if(storageOK)await txn('books','readwrite',s=>s.put(b))}

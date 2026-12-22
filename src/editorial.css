@@ -310,3 +310,19 @@ body[data-edition] input[type=range]{accent-color:var(--accent)}
 .dict-form{display:flex;gap:8px;align-items:stretch;margin:12px 0}.dict-form input{min-width:0;flex:1}.dict-form button{white-space:nowrap}.dictionary-entry{padding:20px 0}.dictionary-entry h2{font-size:clamp(32px,6vw,48px)}.dictionary-entry h3{margin:18px 0 6px;font-size:22px}.dict-senses{border-top:1px solid var(--line);margin:14px 0}.dict-senses ol{padding-inline-start:22px}.dict-senses li{padding:4px 0 10px}.dict-senses li p{margin:4px 0}.dict-senses blockquote{font:italic 16px/1.5 Lora,Georgia,serif;margin:8px 0;padding-left:12px;border-left:2px solid var(--accent);color:var(--soft)}#wnStatus{font-size:12px;margin-left:8px}#selectionDictionary{position:fixed;bottom:76px;right:16px;z-index:10;box-shadow:0 2px 8px #0004}#selectionDictionary[hidden]{display:none!important}.dictionary-entry .icon{border-color:var(--line)}.bar nav button{font-size:11px}@media(max-width:420px){.bar nav button{font-size:10px}.dict-form{gap:5px}.dict-form button{padding:8px 11px}}
 nav button{min-height:51px;font-size:11px}
 body[data-edition] .dict-form input{min-width:0}
+
+/* Five equal navigation destinations, with an intentionally inset reading card. */
+.bar nav{width:100%;max-width:680px;margin-inline:auto;grid-template-columns:repeat(5,minmax(0,1fr))}.bar nav button{width:100%;text-align:center}
+.continue-reading{display:block;border:1px solid var(--line);border-radius:8px;padding:17px 19px;overflow:hidden}
+.continue-reading>.overline{display:block;margin:0 0 12px}
+.continue-reading .bookline{padding:0;gap:13px}
+.continue-reading .booktitle{min-width:0;flex:1;text-align:left;overflow-wrap:anywhere}
+.continue-reading .bookline>.icon{flex:0 0 auto}
+.continue-reading .bookline .realcover,.continue-reading .bookline .bookcover{flex:none}
+@media(max-width:700px){.continue-reading{padding:14px 15px}.continue-reading .bookline{gap:10px}.continue-reading .booktitle{font-size:clamp(19px,5vw,26px)}.continue-reading .bookline>.icon{padding:8px;min-width:38px}.continue-reading .bookline .realcover,.continue-reading .bookline .bookcover{width:50px;height:73px}}
+.reader-highlight{background:#e5c372;color:#251a13;border-radius:2px;padding:0;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+#selectionDictionary{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;bottom:18px;right:12px;left:12px;width:max-content;max-width:calc(100% - 24px);margin:auto;padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);z-index:20}
+#selectionDictionary button{padding:9px 12px;font-size:13px;color:var(--ink);background:var(--surface)}
+#selectionDictionary button.primary{color:#fff4e6;background:#703537}
+.reader-illustrations{display:grid;gap:16px;margin:20px 0}.reader-illustrations figure{margin:0;text-align:center}.reader-illustrations img{display:block;max-width:100%;max-height:70vh;object-fit:contain;margin:0 auto;cursor:zoom-in}.reader-illustrations figcaption{font:13px/1.4 system-ui;color:var(--soft);margin-top:8px}
+.reader-illustration-view{max-width:95vw;max-height:75vh;object-fit:contain}

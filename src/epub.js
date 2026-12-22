@@ -56,13 +56,16 @@ async function parseEpub(blob){
  let cover='',coverItem=[...items.values()].find(i=>i.props.split(/\s+/).includes('cover-image'))||items.get(metaCover);
  if(!coverItem)coverItem=[...items.values()].find(i=>/cover[^/]*\.(jpe?g|png|webp)$/i.test(i.href||''));
  if(coverItem&&/^image\/(jpeg|png|webp|gif)$/.test(coverItem.type||''))try{const bytes=await zip.get(resolveEpubPath(opfPath,coverItem.href));if(bytes.length<=3*1024*1024)cover=await fileToBase64(new Blob([bytes],{type:coverItem.type})).then(b=>'data:'+coverItem.type+';base64,'+b)}catch{}
- const pages=[],chapters=[];let chars=0;
+ const pages=[],chapters=[],imagePages={};let chars=0;
  for(const id of refs){const item=items.get(id);if(!item?.href)continue;if(!/xhtml|html/i.test(item.type||'')&&!/\.x?html?$/i.test(item.href))continue;
-  const str=await zip.text(resolveEpubPath(opfPath,item.href));const doc=parseXML(str)
+  const sectionPath=resolveEpubPath(opfPath,item.href),str=await zip.text(sectionPath);const doc=parseXML(str)
   const body=elements(doc,'body')[0]||doc.documentElement,heading=elements(body,'h1')[0]||elements(body,'h2')[0]||elements(doc,'title')[0],name=heading?.textContent?.trim().slice(0,150)||'Section '+(chapters.length+1);
-  const text=cleanBlockText(body);if(!text)continue;chars+=text.length;if(chars>15_000_000)throw Error('EPUB exceeds the 15-million-character reading limit.');
-  chapters.push({title:name,page:pages.length+1});pages.push(...splitText(text));
+  const text=cleanBlockText(body);const images=[];
+  for(const el of [...elements(body,'img'),...elements(body,'image')]){let href=el.getAttribute('src')||el.getAttribute('href')||el.getAttribute('xlink:href');if(!href)continue;try{const path=resolveEpubPath(sectionPath,href);if(zip.files.has(path)&&/\.(jpe?g|png|gif|webp|avif)$/i.test(path))images.push({path,alt:(el.getAttribute('alt')||'').slice(0,240)})}catch{}}
+  if(!text){if(images.length){const attach=Math.max(1,pages.length);(imagePages[attach]??=[]).push(...images)}continue}chars+=text.length;if(chars>15_000_000)throw Error('EPUB exceeds the 15-million-character reading limit.');
+  const first=pages.length+1,parts=splitText(text);chapters.push({title:name,page:first});pages.push(...parts);
+  for(const image of images){const i=image.alt?parts.findIndex(p=>p.includes('['+image.alt+']')):-1;const at=first+Math.max(0,i);(imagePages[at]??=[]).push(image)}
  }
  if(!pages.length)throw Error('No readable text found. DRM or image-only EPUBs are not supported.');
- return {title,author,subjects,description,cover,pages,chapters,kind:'epub'};
+ return {title,author,subjects,description,cover,pages,chapters,imagePages,kind:'epub'};
 }

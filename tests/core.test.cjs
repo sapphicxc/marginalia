@@ -11,7 +11,7 @@ for(const f of ['catalog.js','editorial.js','epub.js','core.js','intelligence.js
 const run=(s)=>vm.runInContext(s,ctx);
 (async()=>{
  ctx.fixture=new Blob([fs.readFileSync(path.join(__dirname,'sample.epub'))]);
- const epub=await run('parseEpub(fixture)');assert.equal(epub.title,'Sample Test Book');assert.equal(epub.author,'Sample Author');assert.equal(epub.chapters.length,2);assert.equal(epub.chapters[1].page,2);assert(!epub.pages.join('').includes('bad()'));assert(epub.pages[1].includes('Alienation'));
+ const epub=await run('parseEpub(fixture)');assert.equal(epub.title,'Sample Test Book');assert.equal(epub.author,'Sample Author');assert.equal(epub.chapters.length,2);assert.equal(epub.chapters[1].page,2);assert(!epub.pages.join('').includes('bad()'));assert(epub.pages[1].includes('Alienation'));assert(Object.values(epub.imagePages).flat().some(x=>x.path.endsWith('illustration.png')));
  assert.equal(run("resolveEpubPath('OPS/pkg.opf','chapter%201.xhtml')"),'OPS/chapter 1.xhtml');
  assert.throws(()=>run("resolveEpubPath('OPS/pkg.opf','https://example.com/x')"));
  const hash1=await run('hashBlob(fixture)'),hash2=await run('hashBlob(fixture)');assert.equal(hash1,hash2);assert(hash1.startsWith('sha256:'));
@@ -67,6 +67,7 @@ const run=(s)=>vm.runInContext(s,ctx);
  assert(run("glossaryFor('apocryphal').meaning.length")>5);
  
  assert.equal(run("navItems[2][0]"),'words');
+ assert.equal(JSON.stringify(run("highlightRanges('one two one',[{text:'one',start:8},{text:'two',start:4}])")), JSON.stringify([[4,7],[8,11]]));
  assert.equal(run("dictionaryKey('  “Lacuna!”  ')"),'lacuna');
  ctx.multiIndex='book n 2 1 @ 2 0 00000012 00000035\nword n 1 0 1 0 00000100';assert.deepEqual(Array.from(run("wnIndexOffsets(multiIndex,'book')")),[12,35]);
  assert.equal(run("wnParseLine('00000000 00 n 02 book 0 volume 0 000 | a written work; \"a good book\"').definition"),'a written work');

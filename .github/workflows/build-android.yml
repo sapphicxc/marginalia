@@ -31,6 +31,14 @@ jobs:
           mkdir -p android/app/src/main/assets
           cp Marginalia.html android/app/src/main/assets/index.html
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          target=android/app/src/main/assets/wordnet.zip
+          for url in https://en-word.net/static/english-wordnet-2026.zip https://en-word.net/downloads/english-wordnet-2026.zip; do
+            if curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 "$url" -o "$target" && python3 prepare-wordnet.py "$target"; then
+              break
+            fi
+            rm -f "$target"
+          done
+          test -s "$target"
       - name: Prepare personal signing key
         if: ${{ inputs.release_build }}
         env:
