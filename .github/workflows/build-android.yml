@@ -1,0 +1,72 @@
+name: Build Marginalia APK
+on:
+  workflow_dispatch:
+    inputs:
+      release_build:
+        description: "Build stable release (requires your private signing secrets)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Prepare offline app
+        run: |
+          python3 build.py
+          mkdir -p android/app/src/main/assets
+          cp Marginalia.html android/app/src/main/assets/index.html
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Prepare personal signing key
+        if: ${{ inputs.release_build }}
+        env:
+          KEY_B64: ${{ secrets.MARGINALIA_SIGNING_KEY }}
+          KEY_PASSWORD: ${{ secrets.MARGINALIA_SIGNING_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEY_B64" || -z "$KEY_PASSWORD" ]]; then
+            echo "::error::Both private signing secrets are required for release."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/marginalia.p12"
+          printf '%s' "$KEY_B64" | base64 -d > "$key"
+          chmod 600 "$key"
+          echo "MARGINALIA_KEYSTORE_PATH=$key" >> "$GITHUB_ENV"
+          echo "MARGINALIA_KEYSTORE_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Build Android APK
+        working-directory: android
+        env:
+          RELEASE: ${{ inputs.release_build }}
+        run: |
+          if [[ "$RELEASE" == "true" ]]; then
+            gradle --no-daemon :app:assembleRelease
+          else
+            gradle --no-daemon :app:assembleDebug
+          fi
+      - name: Verify and stage APK
+        run: |
+          mkdir -p dist
+          if [[ -f android/app/build/outputs/apk/release/app-release.apk ]]; then
+            cp android/app/build/outputs/apk/release/app-release.apk dist/Marginalia.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk dist/Marginalia.apk
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Marginalia.apk
+          cd dist
+          sha256sum Marginalia.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Marginalia-Android
+          path: dist/
+          retention-days: 30

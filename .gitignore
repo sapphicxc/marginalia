@@ -1,0 +1,13 @@
+/Marginalia.html
+/index.html
+/android/app/src/main/assets/index.html
+/android/.gradle/
+/android/local.properties
+/android/**/build/
+/node_modules/
+*.jks
+*.p12
+*.keystore
+*.apk
+*.aab
+__pycache__/

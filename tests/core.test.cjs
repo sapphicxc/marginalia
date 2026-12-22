@@ -1,0 +1,87 @@
+/* Node tests use an XML adapter only for DOMParser; production uses the browser DOM. */
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const ROOT=path.resolve(__dirname,'..');
+const XMLJS=process.env.XML_JS_PATH||'xml-js';
+const xml=require(XMLJS);
+function wrap(n){const node={nodeType:n.type==='text'||n.type==='cdata'?3:1,nodeValue:n.text??n.cdata??'',localName:(n.name||'').split(':').pop(),getAttribute(k){return n.attributes?.[k]??null}};node.childNodes=(n.elements||[]).filter(x=>x.type==='element'||x.type==='text'||x.type==='cdata').map(wrap);Object.defineProperty(node,'textContent',{get(){return node.nodeType===3?node.nodeValue:node.childNodes.map(x=>x.textContent).join('')}});node.getElementsByTagName=()=>node.childNodes.flatMap(x=>[...(x.nodeType===1?[x]:[]),...x.getElementsByTagName()]);return node}
+class DOMParser{parseFromString(s){const d=xml.xml2js(s,{compact:false}),root=wrap({type:'element',name:'document',elements:d.elements});root.documentElement=root.childNodes.find(x=>x.nodeType===1);return root}}
+const nodes=new Map();function node(sel){if(!nodes.has(sel))nodes.set(sel,{innerHTML:'',textContent:'',hidden:false,value:'',style:{},querySelector:s=>node(sel+' '+s),querySelectorAll:()=>[],insertAdjacentHTML(where,html){this.innerHTML=where==='afterbegin'?html+this.innerHTML:this.innerHTML+html},addEventListener(){},showModal(){},close(){}});return nodes.get(sel)}
+const document={querySelector:node,addEventListener(){},body:{className:'',dataset:{},classList:{toggle(){}}}},ctx=vm.createContext({document,window:{scrollTo(){},getSelection(){return null}},location:{protocol:'file:'},DOMParser,TextDecoder,DataView,Uint8Array,Blob,DecompressionStream,URL,Date,Math,Set,Map,console,structuredClone,localStorage:{getItem(){return null},setItem(){}},setTimeout:()=>0,clearTimeout(){},crypto:require('node:crypto').webcrypto,confirm:()=>true});
+for(const f of ['catalog.js','editorial.js','epub.js','core.js','intelligence.js','companion.js','librarian.js','verse.js','edition.js','stable.js','dictionary.js','android.js'])vm.runInContext(fs.readFileSync(path.join(ROOT,'src',f),'utf8'),ctx,{filename:f});
+const run=(s)=>vm.runInContext(s,ctx);
+(async()=>{
+ ctx.fixture=new Blob([fs.readFileSync(path.join(__dirname,'sample.epub'))]);
+ const epub=await run('parseEpub(fixture)');assert.equal(epub.title,'Sample Test Book');assert.equal(epub.author,'Sample Author');assert.equal(epub.chapters.length,2);assert.equal(epub.chapters[1].page,2);assert(!epub.pages.join('').includes('bad()'));assert(epub.pages[1].includes('Alienation'));
+ assert.equal(run("resolveEpubPath('OPS/pkg.opf','chapter%201.xhtml')"),'OPS/chapter 1.xhtml');
+ assert.throws(()=>run("resolveEpubPath('OPS/pkg.opf','https://example.com/x')"));
+ const hash1=await run('hashBlob(fixture)'),hash2=await run('hashBlob(fixture)');assert.equal(hash1,hash2);assert(hash1.startsWith('sha256:'));
+ run("shelf=[{id:'test1',title:'Sample Test Book',author:'Sample Author',kind:'epub',catalogue:-1,indexStatus:'indexed'},{id:'test2',title:'Other Book',author:'Another Author',kind:'txt',catalogue:-1,indexStatus:'indexed'}]");
+ ctx.epubPages=epub.pages;await run("putIndex({id:'test1',pages:epubPages,chapters:[]})");await run("putIndex({id:'test2',pages:['Solidarity in society. Different ideas of alienation.'],chapters:[]})");
+ const hits=await run("retrieve('alienation')");assert.equal(new Set(hits.map(x=>x.id)).size,2);assert(hits.some(h=>h.id==='test1'&&h.page===2&&h.text.includes('Alienation')));
+ assert.equal(run("catalogueMatch({title:'Stone Butch Blues',author:'Leslie Feinberg'})")>=0,true);
+ run('home()');assert(node('main').innerHTML.includes('Word of the day'));assert(node('main').innerHTML.includes('Passage of the day'));
+ run('showShelf()');assert(node('main').innerHTML.includes('Scan a folder'));assert(node('#shelfList').innerHTML.includes('Sample Test Book'));
+ run("page='trails';showTrails()");assert(node('main').innerHTML.includes('Find passages'));
+ await run("runSearch('alienation')");assert(node('#libraryResults').innerHTML.includes('2 connected books'));
+ run('saveRetrievedTrail()');assert.equal(run('state.trails.length'),1);assert.equal(run('state.trails[0].hits.length'),2);
+ run("state.reading.test1={page:2,total:2,marks:[2],notes:{}}");assert.equal(run("progress('test1').page"),2);
+ run("recIndex=0;recReturn='explore';recDetail()");assert(node('main').innerHTML.includes("go('explore')"));
+ run("page='today';home()");await run("putIndex({id:'test2',pages:['Solidarity is the quiet work of caring for one another. '.repeat(9)],chapters:[]})");
+ const passage=await run("choosePassage()");assert(passage&&passage.text.includes('Solidarity'));ctx.testPassage=passage;
+ run("activePassage=testPassage;saveDailyPassage()");assert.equal(run("state.savedPassages.length"),1);
+ run("page='notebook';notebook()");assert(node('main').innerHTML.includes('Saved passages'));assert(node('main').innerHTML.includes('Other Book'));
+ run("page='word';currentWord='Solidarity';wordReturn='words';wordDetail()");await run("exactWordSearch('Solidarity')");assert(node('#wordExamples').innerHTML.includes('Other Book'));
+ run("page='lore';loreIndex=0;loreDetail()");assert(node('main').innerHTML.includes('National Trust'));run("toggleLore(0)");assert.equal(run("state.savedLore.length"),1);
+ run("page='profile';profileId='test1';bookProfile()");assert(node('main').innerHTML.includes('Sample Test Book'));
+ assert.equal(run("lore.length"),17);assert.equal(run("words.length"),59);
+ run("openLibrarian('books','sapphic')");assert(node('main').innerHTML.includes('Find something new'));
+ assert(run("rankLocal('lesbian').bookHits.length>0"));
+ const onlineBooks=run("parsePublic('books',{docs:[{key:'/works/OL123W',title:'Test Novel',author_name:['Test Author'],first_publish_year:1999,subject:['Queer fiction']},{key:'https://evil.test',title:'bad'}]})");assert.equal(onlineBooks.length,1);assert.equal(onlineBooks[0].url,'https://openlibrary.org/works/OL123W');
+ const onlineLore=run("parsePublic('lore',{query:{pages:[{title:'Test Article',pageid:12,index:1,extract:'Public reference'}]}})");assert.equal(onlineLore[0].url,'https://en.wikipedia.org/?curid=12');
+ ctx.onlineBooks=onlineBooks;run('librarianResults=onlineBooks;renderLibrarianResults();keepLibrarian(0)');assert.equal(run('state.librarianSaved.length'),1);
+ run("page='notebook';notebook()");assert(node('main').innerHTML.includes('Test Novel'));
+ assert.equal(run("safeSource('javascript:alert(1)')"),'');
+ run("page='librarian';librarianView()");await run('librarianAI()');assert(node('#librarianAI').innerHTML.includes('Optional local AI'));
+ assert.equal(run('poems.length'),26);
+ run("go('verse')");assert(node('main').innerHTML.includes('The Verse'));assert(node('#verseList').innerHTML.includes('Atthis'));
+ run('openPoem(0)');assert(node('main').innerHTML.includes('What does it mean?'));assert(node('main').innerHTML.includes('Wharton'));
+ run('keepPoem(0)');assert.equal(run('state.savedPoems[0]'),'sappho-atthis');
+ node('#poemReflection').value='A personal thought';run('savePoemReflection()');assert.equal(run("state.poemNotes['sappho-atthis']"),'A personal thought');
+ run("go('notebook')");assert(node('main').innerHTML.includes('Poems & reflections'));assert(node('main').innerHTML.includes('To Atthis'));
+ run("state.readerFont='merriweather'");assert.equal(run('readerFontKey()'),'merriweather');
+ run("editionDefaults(); state.web={nodes:[],edges:[],focus:''}; webStart('lore',0)");
+ assert(run('state.web.nodes.length')>1);
+ const edgeCount=run('state.web.edges.length');run('expandWeb(false)');assert.equal(run('state.web.edges.length'),edgeCount);
+ assert(node('main').innerHTML.includes('Follow a curiosity'));assert(node('main').innerHTML.includes('Thematic connection'));
+ run("webStart('theme','alienation')");assert.equal(run('state.web.focus'),'theme:alienation');
+ await run('webPassages()');assert(run("state.web.nodes.some(x=>x.type==='passage')"));
+ const candidate=run("detectPoems({pages:['First little line\\nSecond little line\\nThird little line\\nFourth little line'],chapters:[{page:1,title:'Test Verse'}]})");assert.equal(candidate.length,1);assert.equal(candidate[0].title,'Test Verse');
+ assert.equal(run("chooseMetadata({title:'Orlando',author:'Virginia Woolf'},[{key:'OL1W',title:'Orlando',author_name:['Virginia Woolf']},{key:'OL2W',title:'Orlando',author_name:['Other Author']}]).key"),'OL1W');
+ assert.equal(run("chooseMetadata({title:'Orlando',author:''},[{key:'OL1W',title:'Orlando',author_name:['Virginia Woolf']},{key:'OL2W',title:'Orlando',author_name:['Other Author']}])"),null);
+ run("state.importedPoems=[{id:'private-test',title:'My test poem',author:'Tester',text:'a line',theme:'From your library',bookId:'test1',bookTitle:'Sample Test Book',page:1}];syncVerse()");assert.equal(run('poems.length'),27);
+ run("syncVerse()");assert.equal(run('poems.length'),27);assert.equal(run('poems[0].id'),'sappho-atthis');
+ assert(run('allGlossary().length')>190);
+ await run("putIndex({id:'test2',pages:['This is an apocryphal tale with a reticent narrator. The word indefatigable appears.'],chapters:[]})");
+ run('state.vocabularyScan=null');let vocabulary=await run('scanVocabulary()');assert(vocabulary.hits.apocryphal);assert.equal(vocabulary.hits.apocryphal.page,1);
+ assert.equal(run("chooseMetadata({title:'Sample',author:'Frankel, Laurie'},[{key:'OL1W',title:'Sample',author_name:['Laurie Frankel']}]).key"),'OL1W');
+ assert(run("glossaryFor('apocryphal').meaning.length")>5);
+ 
+ assert.equal(run("navItems[2][0]"),'words');
+ assert.equal(run("dictionaryKey('  “Lacuna!”  ')"),'lacuna');
+ ctx.multiIndex='book n 2 1 @ 2 0 00000012 00000035\nword n 1 0 1 0 00000100';assert.deepEqual(Array.from(run("wnIndexOffsets(multiIndex,'book')")),[12,35]);
+ assert.equal(run("wnParseLine('00000000 00 n 02 book 0 volume 0 000 | a written work; \"a good book\"').definition"),'a written work');
+ let dictResult=run("parseDictionaryAPI([{phonetic:'/test/',origin:'Latin',meanings:[{partOfSpeech:'noun',definitions:[{definition:'a trial',example:'a test',synonyms:['trial']}]},{partOfSpeech:'verb',definitions:[{definition:'to examine'}]}],sourceUrls:['https://en.wiktionary.org/wiki/test','javascript:alert(1)']}],'test')");
+ assert.equal(dictResult.senses.length,2);assert.equal(dictResult.sourceURLs.length,1);
+ ctx.fixtureData=new Blob(['00000000 00 n 02 book 0 volume 0 000 | a written work; "a useful book"\n']);
+ ctx.fixtureIndex=new Blob(['book n 1 0 1 0 00000000\n']);
+ ctx.emptyIndex=new Blob(['']);
+ const packResult=await run("wnForPack({files:{'index.noun':fixtureIndex,'data.noun':fixtureData,'index.verb':emptyIndex,'index.adj':emptyIndex,'index.adv':emptyIndex}},'book',{})");
+ assert.equal(packResult[0].definition,'a written work');assert.equal(packResult[0].synonyms[1],'volume');
+ console.log('PASS — dictionary navigation, input validation, multi-sense API parsing, offline WordNet byte-offset lookup and synonyms.');
+ console.log('PASS — enlarged glossary, automatic book word discovery and real page signposting.');
+ console.log('PASS — expandable deduplicated web, actual indexed passage nodes, conservative metadata matching, poetry detection and persistence.');
+ console.log('PASS — poem list, interpretation, favourite, reflection, commonplace navigation, typeface selection.');
+ console.log('PASS — offline catalogue discovery, public result parsing, source validation, keeping discovered book, local-model setup fallback.');
+ console.log('PASS — editorial home, real imported excerpt, saved passage, notebook, exact word occurrences, lore sources, book profiles.');
+ console.log('PASS — EPUB metadata, compressed archive, chapter ordering, script exclusion, content hash, multi-book retrieval, matching, homepage, shelf, trail saving, progress, navigation.');
+})().catch(e=>{console.error(e);process.exitCode=1})
