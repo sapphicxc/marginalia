@@ -26,4 +26,4 @@ globalThis.marginaliaAndroidBack=function(){
 const androidOldShelf=showShelf;
 showShelf=function(){androidOldShelf();if(isMarginaliaAndroid()){for(const b of main.querySelectorAll('button'))if(b.textContent==='Scan a folder'){b.remove();break}let el=main.querySelector('#scanStatus');if(el)el.textContent='Choose files to select one or several books from Android.'}};
 const androidOldSettings=settings;
-settings=function(){androidOldSettings();if(isMarginaliaAndroid())main.insertAdjacentHTML('afterbegin','<div class=quiet-panel><h2>Android app · 2.0</h2><p class=muted>Books live on this device. Export a backup before uninstalling or clearing app storage. Your WordNet pack is installed separately on each device.</p></div>')};
+settings=function(){androidOldSettings();if(isMarginaliaAndroid())main.insertAdjacentHTML('afterbegin','<div class=quiet-panel><h2>Android app · 2.0</h2><p class=muted>Books live on this device. Export a backup before uninstalling or clearing app storage. The bundled dictionary opens locally on first use.</p></div>')};

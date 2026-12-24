@@ -97,7 +97,7 @@ function exactCached(q) {
   return d?.senses?.length && dictionaryKey(d.word) === q ? d : null;
 }
 wnGuesses = function (q) {
-  const stem = q.replace(/(ing|ed)$/, "");
+  const known={flew:"fly",flown:"fly",wrote:"write",written:"write",men:"man",women:"woman",children:"child",teeth:"tooth",feet:"foot",went:"go",bought:"buy",ran:"run",thought:"think",brought:"bring",spoke:"speak",spoken:"speak",told:"tell",gave:"give",given:"give",drove:"drive",driven:"drive",held:"hold",took:"take",taken:"take",said:"say",saw:"see",seen:"see",stood:"stand",knew:"know",known:"know",began:"begin",begun:"begin",sat:"sit",came:"come"};if(Object.hasOwn(known,q))return [known[q]];const stem = q.replace(/(ing|ed)$/, "");
   let a =
     stem !== q
       ? [stem, stem + "e", /([^aeiou])\1$/.test(stem) ? stem.slice(0, -1) : ""]
@@ -472,6 +472,7 @@ function journal() {
       a.slice(0, 30).map(sessionCard).join(""),
   );
 }
+window.addEventListener('popstate',()=>{if(activeSession&&page!=='reader'){pulse();finishSession()}})
 const prevGo2 = go;
 go = function (p) {
   let leaving = page === "reader" && p !== "reader";

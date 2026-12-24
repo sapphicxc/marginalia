@@ -28,12 +28,11 @@ jobs:
           cp Marginalia.html android/app/src/main/assets/index.html
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
           target=android/app/src/main/assets/wordnet.zip
-          for url in https://en-word.net/static/english-wordnet-2026.zip https://en-word.net/downloads/english-wordnet-2026.zip; do
-            if curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 "$url" -o "$target" && python3 prepare-wordnet.py "$target"; then
-              break
-            fi
-            rm -f "$target"
-          done
+          curl -fsSL --retry 2 https://registry.npmjs.org/wordnet-db/-/wordnet-db-3.1.14.tgz -o /tmp/wordnet.tgz
+          test "$(openssl dgst -sha512 -binary /tmp/wordnet.tgz | openssl base64 -A)" = "zVyFsvE+mq9MCmwXUWHIcpfbrHHClZWZiVOzKSxNJruIcFn2RbY55zkhiAMMxM8zCVSmtNiViq8FsAZSFpMYag=="
+          tar -xzf /tmp/wordnet.tgz -C /tmp package/dict
+          python3 package-lexicon.py "$target" /tmp/package/dict
+          python3 prepare-wordnet.py "$target"
           test -s "$target"
       - name: Build preview
         working-directory: android
