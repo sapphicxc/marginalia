@@ -6,8 +6,8 @@ android {
         applicationId 'org.marginalia.reader'
         minSdk 26
         targetSdk 35
-        versionCode 18
-        versionName '2.0.0'
+        versionCode 19
+        versionName '2.1.0'
     }
     signingConfigs {
         release {
@@ -20,7 +20,7 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix ".preview2"; versionNameSuffix "-preview" }
+        debug { applicationIdSuffix ".preview3"; versionNameSuffix "-preview" }
         release {
             if (System.getenv('MARGINALIA_KEYSTORE_PATH')) signingConfig signingConfigs.release
             minifyEnabled false

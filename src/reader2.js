@@ -530,7 +530,7 @@ jumpPage = function (n, returning = false) {
     activeSession.to = target;
     if (target === readerPage + 1 && !returning) activeSession.turns++;
   }
-  if (target !== readerPage && state.vibrate) navigator.vibrate?.(12);
+
   window.getSelection()?.removeAllRanges();
   oldJump2(target);
 };
@@ -608,7 +608,7 @@ function navPrefs() {
   dialog2(
     "Navigation",
     [
-      ["noSwipe", "Turn pages with buttons only"],
+      ["noSwipe", "Disable swipe-to-turn"],
       ["vibrate", "Light vibration on page turn if supported"],
       ["quietClose", "Skip session summary on exit"],
     ]
@@ -1106,4 +1106,291 @@ settings = function () {
         btn("Reading journal", "journal()") +
         "</section>",
     );
+};
+
+/* 2.1 — immersive paginated reading. Logical book pages and text offsets remain
+   unchanged for bookmarks, annotations, old backups and chapter links. */
+let leafView=null, leafLanding=null, leafDirection=0, lastReaderBook=null;
+let leafControls=false, nativeReading=false, leafResizeTimer=0, leafPrevPdfText=false, leafObserver=null;
+const leafBaseReader=reader, leafBaseJump=jumpPage, leafBaseOpen=openBook, leafBaseDraw=draw, leafBaseApply=applyReaderLayout;
+const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+function nativeMode(on){
+ if(nativeReading===on)return;
+ nativeReading=on;
+ try{globalThis.MarginaliaAndroid?.readingMode?.(on)}catch{}
+}
+function leafHaptic(){
+ if(state.vibrate===false)return;
+ try{if(globalThis.MarginaliaAndroid?.pageHaptic)globalThis.MarginaliaAndroid.pageHaptic();else navigator.vibrate?.(8)}catch{}
+}
+function leafAnimate(node,direction){
+ if(!node||!direction||reducedMotion()||state.turnMotion==='none')return;
+ node.getAnimations().forEach(a=>a.cancel());
+ node.animate(state.turnMotion==='fade'?[{opacity:.42},{opacity:1}]:[
+  {transform:'translateX('+(direction*22)+'px)',opacity:.55},
+  {transform:'translateX(0)',opacity:1}
+ ],{duration:180,easing:'cubic-bezier(.22,.8,.25,1)'});
+}
+function leafSetControls(show){
+ leafControls=show;readerFocus=!show;
+ if(page!=='reader')return;
+ document.body.classList.toggle('leaf-controls',show);
+ document.body.classList.toggle('reading-focus',!show);
+ const tools=$('.leaf-toolbar'),bottom=$('.leaf-bottom');
+ if(tools)tools.inert=!show;
+ if(bottom)bottom.inert=!show;
+}
+toggleReaderFocus=function(){if(page==='reader')leafSetControls(!leafControls)};
+applyReaderLayout=function(){
+ leafBaseApply();
+ if(page==='reader'){
+  document.body.classList.add('leaf-reader');
+  leafSetControls(leafControls);
+  $('#readingPage')?.style.setProperty('--leaf-margin',String(Math.max(10,Math.min(50,state.readerLayout.margin)))+'px');
+  scheduleLeafMeasure();
+ }
+};
+const leafOriginalTheme=setTheme;
+setTheme=function(t){leafOriginalTheme(t);if(page==='reader'){document.body.classList.add('leaf-reader');leafSetControls(leafControls);scheduleLeafMeasure()}};
+function leafParts(){
+ const box=$('#readingPage'),t=$('#textpage');
+ return {box,t};
+}
+function leafMeasure(restore=true){
+ if(page!=='reader'||!leafView||!leafView.box.isConnected)return;
+ let v=leafView,{box,t}=v;
+ if(v.columns&&t){
+  const w=t.clientWidth;
+  if(!w)return;
+  v.step=w;
+  v.count=Math.max(1,Math.round(t.scrollWidth/w));
+  if(restore&&v.anchor!=null){
+    const pos=leafColumnForOffset(t,v.anchor,w);
+    if(pos!=null)v.index=pos;
+  }
+  if(v.pending!=null){v.index=v.pending<0?v.count-1:v.pending;v.pending=null}
+  v.index=Math.min(v.count-1,Math.max(0,v.index));
+  t.scrollLeft=v.index*w;
+ }else{
+  v.step=Math.max(1,box.clientHeight-32);
+  v.count=Math.max(1,Math.ceil(Math.max(0,box.scrollHeight-box.clientHeight)/v.step)+1);
+  if(v.pending!=null){v.index=v.pending<0?v.count-1:v.pending;v.pending=null}
+  v.index=Math.min(v.count-1,Math.max(0,v.index));
+  if(restore)box.scrollTop=v.index*v.step;
+ }
+ leafUpdate(false);
+}
+function leafColumnForOffset(t,off,w){
+ if(!Number.isInteger(off)||off<0)return null;
+ const walker=document.createTreeWalker(t,NodeFilter.SHOW_TEXT);
+ let n,left=off;
+ while(n=walker.nextNode()){
+  if(left>=n.length&&n.length){left-=n.length;continue}
+  if(!n.length)continue;
+  const r=document.createRange();r.setStart(n,Math.min(left,n.length-1));r.setEnd(n,Math.min(left+1,n.length));
+  const rect=r.getBoundingClientRect();
+  if(rect.width||rect.height)return Math.max(0,Math.floor((rect.left-t.getBoundingClientRect().left+t.scrollLeft+1)/w));
+  break;
+ }
+ return null;
+}
+function leafAnchor(t){
+ if(!t||!document.caretRangeFromPoint)return null;
+ const rect=t.getBoundingClientRect();
+ for(let yy=2;yy<Math.min(80,rect.height);yy+=7){
+  for(let xx=2;xx<Math.min(75,rect.width);xx+=9){
+   const r=document.caretRangeFromPoint(rect.left+xx,rect.top+yy);
+   if(r?.startContainer&&t.contains(r.startContainer)){
+    try{const prefix=document.createRange();prefix.selectNodeContents(t);prefix.setEnd(r.startContainer,r.startOffset);return prefix.toString().length}catch{}
+   }
+  }
+ }
+ return null;
+}
+function leafSave(){
+ let v=leafView;
+ if(!v||page!=='reader'||v.id!==selectedBook?.id||v.page!==readerPage)return;
+ if(v.columns)v.anchor=leafAnchor(v.t);
+ updateProgress(v.id,{leaf:{page:readerPage,index:v.index,anchor:v.anchor??null}});
+}
+function leafUpdate(save=false){
+ let v=leafView;if(!v||page!=='reader')return;
+ const f=(v.index+1)/v.count,percent=Math.max(0,Math.min(100,100*(readerPage-1+f)/Math.max(1,totalPages)));
+ const c=currentChapters?.filter(x=>x.page<=readerPage).at(-1);
+ const end=(currentChapters?.find(x=>x.page>readerPage)?.page||totalPages+1)-1;
+ const cp=c?Math.round(100*(readerPage-c.page+f)/Math.max(1,end-c.page+1)):null;
+ const lbl=$('#leafStatus');if(lbl){
+  lbl.querySelector('.leaf-pct').textContent=(percent<1&&percent>0?percent.toFixed(1):Math.floor(percent))+'%';
+  lbl.querySelector('.leaf-location').textContent=c?' '+c.title:'Page '+readerPage+' / '+totalPages;
+  lbl.querySelector('.leaf-line i').style.width=percent+'%';
+  lbl.querySelector('.leaf-extra').textContent=(c?cp+'% of chapter · ':'')+readerPage+'/'+totalPages+(v.count>1?' · '+(v.index+1)+'/'+v.count:'');
+ }
+ for(const b of document.querySelectorAll('[data-leaf-turn]')){
+  b.disabled=Number(b.dataset.leafTurn)<0?readerPage===1&&v.index===0:readerPage===totalPages&&v.index===v.count-1;
+ }
+ const chapterBox=$('.leaf-bottom .chapter2');
+ if(chapterBox){
+  const sample=spread().sessions.filter(x=>x.id===selectedBook.id&&x.start!==activeSession?.start).concat(activeSession||[]);
+  const turns=sample.reduce((a,x)=>a+x.turns,0),ms=sample.reduce((a,x)=>a+x.ms,0);
+  const rate=turns>=3&&ms>=30000?ms/turns:0;
+  const remaining=totalPages-readerPage+1-f;
+  const bookTime=rate?'~'+Math.ceil(rate*remaining/60000)+' min left':'Page '+readerPage+' / '+totalPages;
+  const chapterTime=rate?'~'+Math.ceil(rate*(end-readerPage+1-f)/60000)+' min left':cp+'%';
+  chapterBox.innerHTML='<div class=line><span>'+Math.floor(percent)+'% of book</span><span>'+bookTime+'</span></div>'+
+    (c?'<div class=line><span>'+esc(c.title)+'</span><span>'+chapterTime+'</span></div><progress value="'+cp+'" max="100"></progress>':'');
+ }
+ if(save)leafSave();
+}
+function scheduleLeafMeasure(){
+ clearTimeout(leafResizeTimer);leafResizeTimer=setTimeout(()=>leafMeasure(true),70);
+}
+function leafTurn(n){
+ let v=leafView;if(page!=='reader'||!v||modal.open||!n)return;
+ if(window.getSelection()?.toString().trim())return;
+ if(v.index+n>=0&&v.index+n<v.count){
+  v.index+=n;v.anchor=null;
+  if(v.columns)v.t.scrollLeft=v.index*v.step;else v.box.scrollTop=v.index*v.step;
+  leafHaptic();leafUpdate(true);leafAnimate(v.columns?v.t:v.box,n);return;
+ }
+ if(readerPage+n<1||readerPage+n>totalPages){if(n>0)leafSetControls(true);return}
+ leafLanding=n<0?-1:0;leafDirection=n;
+ jumpPage(readerPage+n);
+}
+turnPage=leafTurn;
+jumpPage=function(n,returning=false){
+ if(page!=='reader'||!Number.isFinite(n))return;
+ const dest=Math.min(totalPages,Math.max(1,Math.round(n)));
+ if(dest===readerPage){leafSetControls(false);return}
+ if(leafLanding==null)leafLanding=0;
+ if(!leafDirection)leafDirection=dest>readerPage?1:-1;
+ leafHaptic();leafView=null;
+ leafBaseJump(dest,returning);
+};
+openBook=async function(id,target=null){
+ leafControls=false;readerFocus=true;leafDirection=0;const toast=$('#toast');if(toast)toast.hidden=true;leafLanding=target==null?null:0;leafView=null;
+ if(lastReaderBook!==id){leafPrevPdfText=false;lastReaderBook=id}
+ nativeMode(true);
+ await leafBaseOpen(id,target);
+ if(page!=='reader'||!$('#readingPage'))nativeMode(false);
+};
+draw=function(){
+ leafBaseDraw();
+ nativeMode(page==='reader'&&!!$('#readingPage'));
+ if(page!=='reader'){leafObserver?.disconnect();leafView=null;leafControls=false}
+};
+function leafToggleTranscript(){
+ leafPrevPdfText=!leafPrevPdfText;leafLanding=0;reader();
+}
+function leafGestures(box){
+ let point=null, suppress=0;
+ const ignore=e=>e.target.closest('button,a,input,select,summary,mark,textarea,figure,img');
+ const selection=()=>!!window.getSelection()?.toString().trim();
+ box.addEventListener('touchstart',e=>{
+  point=e.touches.length===1&&!ignore(e)?{x:e.touches[0].clientX,y:e.touches[0].clientY,t:performance.now()}:null;
+ },{passive:true});
+ box.addEventListener('touchcancel',()=>point=null,{passive:true});
+ box.addEventListener('touchend',e=>{
+  const s=point;point=null;if(!s||!e.changedTouches.length||ignore(e)||selection()||modal.open)return;
+  const t=e.changedTouches[0],x=t.clientX-s.x,y=t.clientY-s.y,dt=performance.now()-s.t;
+  if(!state.noSwipe&&Math.abs(x)>46&&Math.abs(x)>Math.abs(y)*1.6&&dt<1000&&!(selectedBook.kind==='pdf'&&zoom>1.05)){
+   suppress=performance.now()+500;if(e.cancelable)e.preventDefault();leafTurn(x<0?1:-1);return;
+  }
+  if(Math.abs(x)<10&&Math.abs(y)<10&&dt<280){
+   suppress=performance.now()+380;
+   if(e.cancelable)e.preventDefault();
+   const ratio=(t.clientX-box.getBoundingClientRect().left)/box.clientWidth;
+   if(ratio<.25)leafTurn(-1);else if(ratio>.75)leafTurn(1);else leafSetControls(!leafControls);
+  }
+ },{passive:false});
+ box.addEventListener('click',e=>{
+  if(performance.now()<suppress||ignore(e)||selection()||modal.open)return;
+  const ratio=(e.clientX-box.getBoundingClientRect().left)/box.clientWidth;
+  if(ratio<.25)leafTurn(-1);else if(ratio>.75)leafTurn(1);else leafSetControls(!leafControls);
+ });
+}
+reader=function(){
+ const old=leafView;
+ if(old&&old.id===selectedBook?.id&&old.page===readerPage&&old.columns)old.anchor=leafAnchor(old.t)??old.anchor;
+ leafBaseReader();
+ if(page!=='reader'||!selectedBook)return;
+ let {box,t}=leafParts();if(!box)return;
+ document.body.classList.add('leaf-reader');
+ nativeMode(true);
+ const stored=progress(selectedBook.id).leaf;
+ const remember=old?.id===selectedBook.id&&old.page===readerPage?old:stored?.page===readerPage?stored:null;
+ const b=selectedBook;
+ const columns=!!t&&!(currentImagePages[readerPage]?.length);
+ box.style.setProperty('--leaf-margin',String(Math.max(10,Math.min(50,state.readerLayout.margin)))+'px');
+ leafView={id:b.id,page:readerPage,box,t,columns,index:remember?.index||0,anchor:remember?.anchor??null,pending:leafLanding,count:1,step:1};
+ leafLanding=null;
+ box.classList.toggle('leaf-columns',columns);
+ box.classList.toggle('leaf-scroll',!columns);
+ if(b.kind==='pdf'){
+  box.classList.toggle('leaf-transcript',leafPrevPdfText);
+  if(leafPrevPdfText)box.querySelector('details').open=true;
+ }
+ const head=$('.reader-head'),body=$('.reader-body'),foot=$('.readerfoot'),slider=$('#readerSlider'),chapter=$('.chapter2');
+ head.classList.add('leaf-toolbar');
+ head.querySelector('.readcontrols').open=false;
+ head.querySelector('.readcontrols summary').textContent='Reading tools';
+ head.querySelector('.topnav').insertAdjacentHTML('afterbegin',b.kind==='pdf'?btn(leafPrevPdfText?'Original PDF':'Selectable text','leafToggleTranscript()'): '');
+ const tools=head.querySelector('.topnav');
+ for(let button of tools.querySelectorAll('button'))if(button.textContent==='Focus mode')button.textContent='Hide controls';
+ const lower=document.createElement('div');lower.className='leaf-bottom';
+ lower.innerHTML='<div class=leaf-chapter>'+ (currentChapters.length?btn('Contents','chapterList()','quiet'):'')+btn('Hide controls','leafSetControls(false)','quiet')+'</div>';
+ if(chapter)lower.append(chapter);
+ if(slider){slider.setAttribute('aria-label','Jump to source page');lower.append(slider)}
+ if(foot){
+  foot.querySelector('button:first-child').dataset.leafTurn='-1';
+  foot.querySelector('button:last-child').dataset.leafTurn='1';
+  lower.append(foot);
+ }
+ const ret=[...body.children].find(el=>el.tagName==='BUTTON'&&el.textContent.startsWith('↶'));if(ret)lower.append(ret);
+ body.append(lower);
+ body.querySelectorAll(':scope > .mini,:scope > .progress').forEach(x=>x.remove());
+ box.querySelector('.reader-folio')?.remove();
+ const status=document.createElement('button');status.id='leafStatus';status.setAttribute('aria-label','Reading progress and controls');status.onclick=()=>leafSetControls(!leafControls);
+ status.innerHTML='<span class=leaf-meta><span class=leaf-location></span><span class=leaf-pct></span></span><span class=leaf-line><i></i></span><span class=leaf-extra></span>';
+ body.append(status);
+ leafSetControls(leafControls);leafGestures(box);
+ const v=leafView;
+ if(!v.columns)box.addEventListener('scroll',()=>{
+  if(leafView!==v||!box.isConnected)return;
+  const i=Math.min(v.count-1,Math.max(0,Math.round(box.scrollTop/v.step)));
+  if(i!==v.index){v.index=i;leafUpdate(true)}
+ },{passive:true});
+ leafMeasure(true);
+ // Keep screen position when font metrics, the viewport, or illustrations settle.
+ requestAnimationFrame(()=>{if(leafView===v)leafMeasure(true)});
+ document.fonts?.ready.then(()=>{if(leafView===v)leafMeasure(true)});
+ leafObserver?.disconnect();
+ const observer=leafObserver=new ResizeObserver(()=>{if(leafView!==v||!box.isConnected){observer.disconnect();return}scheduleLeafMeasure()});
+ observer.observe(box);
+ if(t)observer.observe(t);
+ box.addEventListener('load',scheduleLeafMeasure,true);
+ if(leafDirection){leafSave();leafAnimate(box,leafDirection);leafDirection=0}
+};
+const leafPrevRenderPdf=renderPdf;
+renderPdf=async function(){
+ await leafPrevRenderPdf();
+ if(page==='reader'&&selectedBook?.kind==='pdf')scheduleLeafMeasure();
+};
+window.addEventListener('resize',scheduleLeafMeasure,{passive:true});
+window.addEventListener('pagehide',()=>{leafSave();nativeMode(false)});
+document.addEventListener('keydown',e=>{
+ if(page!=='reader'||modal.open||e.target.matches('input,textarea,select,button'))return;
+ if(['ArrowRight','PageDown','ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();leafTurn(['ArrowRight','PageDown'].includes(e.key)?1:-1)}
+ if(e.key==='Escape'){leafSetControls(!leafControls)}
+});
+const leafPrevSettings=readerSettings;
+readerSettings=function(){
+ leafPrevSettings();
+ modal.insertAdjacentHTML('beforeend','<label>Page-turn motion <select id=leafMotion><option value=slide>Soft slide</option><option value=fade>Fade</option><option value=none>Instant</option></select></label><p><label><input type=checkbox id=leafHaptics '+(state.vibrate!==false?'checked':'')+' style="width:auto"> Subtle page-turn haptics</label></p>');
+ $('#leafMotion').value=state.turnMotion||'slide';
+ $('#leafMotion').onchange=e=>{state.turnMotion=e.target.value;persist()};
+ $('#leafHaptics').onchange=e=>{state.vibrate=e.target.checked;persist();if(state.vibrate)leafHaptic()};
+ for(let el of modal.querySelectorAll('#readerTypeface,#textSize,#readerLine,#readerMargin,#readerAlign')){
+  el.addEventListener('input',()=>{document.body.classList.add('leaf-reader');leafSetControls(leafControls);scheduleLeafMeasure()});
+  el.addEventListener('change',()=>{document.body.classList.add('leaf-reader');leafSetControls(leafControls);scheduleLeafMeasure()});
+ }
 };

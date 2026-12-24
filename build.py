@@ -20,4 +20,4 @@ def build(pwa):
  return s
 (ROOT/'index.html').write_text(build(True))
 (ROOT/'Marginalia.html').write_text(build(False))
-print('Built Marginalia 2.0.0')
+print('Built Marginalia 2.1.0')

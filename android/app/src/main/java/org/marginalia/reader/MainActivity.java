@@ -20,6 +20,25 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://" + HOST + "/assets/index.html";
     private static final int IMPORT = 101, EXPORT = 102;
     private WebView web;
+    private boolean readingImmersive;
+    private void applyReadingMode() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            if(controller != null) {
+                controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                if(readingImmersive) controller.hide(WindowInsets.Type.systemBars());
+                else controller.show(WindowInsets.Type.systemBars());
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(readingImmersive ?
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN : 0);
+        }
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) applyReadingMode();
+    }
+
     private ValueCallback<Uri[]> fileCallback;
     private final ExportBridge bridge = new ExportBridge();
 
@@ -105,6 +124,19 @@ public class MainActivity extends Activity {
     }
 
     private final class ExportBridge {
+        @JavascriptInterface public void readingMode(boolean enabled) {
+            runOnUiThread(() -> {
+                if(readingImmersive != enabled) {
+                    readingImmersive = enabled;
+                    applyReadingMode();
+                }
+            });
+        }
+        @JavascriptInterface public void pageHaptic() {
+            runOnUiThread(() -> {
+                if(web != null) web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            });
+        }
         @JavascriptInterface public boolean wifiReady() {
             android.net.ConnectivityManager m = getSystemService(android.net.ConnectivityManager.class);
             android.net.NetworkCapabilities n = m.getNetworkCapabilities(m.getActiveNetwork());
