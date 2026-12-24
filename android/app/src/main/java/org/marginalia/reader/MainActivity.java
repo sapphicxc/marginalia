@@ -105,6 +105,11 @@ public class MainActivity extends Activity {
     }
 
     private final class ExportBridge {
+        @JavascriptInterface public boolean wifiReady() {
+            android.net.ConnectivityManager m = getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities n = m.getNetworkCapabilities(m.getActiveNetwork());
+            return n != null && n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) && n.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+        }
         private String token, name, mime;
         private File temp;
         private OutputStream stream;

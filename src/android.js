@@ -19,11 +19,11 @@ download=async function(blob,name){
 globalThis.marginaliaAndroidBack=function(){
  if(modal.open){modal.close();return true}
  if(page==='reader'&&readerFocus){toggleReaderFocus();return true}
- if(page==='today')return false;
+ if(page==='reader'){go(returnPage);return true}if(page==='today')return false;
  if(globalThis.history&&history.state?.marginalia&&history.length>1){history.back();return true}
  go('today');return true;
 };
 const androidOldShelf=showShelf;
 showShelf=function(){androidOldShelf();if(isMarginaliaAndroid()){for(const b of main.querySelectorAll('button'))if(b.textContent==='Scan a folder'){b.remove();break}let el=main.querySelector('#scanStatus');if(el)el.textContent='Choose files to select one or several books from Android.'}};
 const androidOldSettings=settings;
-settings=function(){androidOldSettings();if(isMarginaliaAndroid())main.insertAdjacentHTML('afterbegin','<div class=quiet-panel><h2>Android app · 1.4.3</h2><p class=muted>Books live on this device. Export a backup before uninstalling or clearing app storage. Your WordNet pack is installed separately on each device.</p></div>')};
+settings=function(){androidOldSettings();if(isMarginaliaAndroid())main.insertAdjacentHTML('afterbegin','<div class=quiet-panel><h2>Android app · 2.0</h2><p class=muted>Books live on this device. Export a backup before uninstalling or clearing app storage. Your WordNet pack is installed separately on each device.</p></div>')};
